@@ -21,6 +21,10 @@ import androidx.compose.ui.unit.sp
 import com.example.calculator.ui.theme.CalculatorTheme
 import java.text.NumberFormat
 import java.util.Locale
+import java.math.BigDecimal
+import java.math.RoundingMode
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
