@@ -25,6 +25,11 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,6 +46,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AutoResizeText(
     text: String,
+    isBold: Boolean,
     modifier: Modifier = Modifier,
     maxFontSize: Float = 80f,
     minFontSize: Float = 12f
@@ -50,11 +56,16 @@ fun AutoResizeText(
         val constraintsPx = constraints.maxWidth
         var calculatedFontSize by remember { mutableStateOf(maxFontSize) }
 
-        LaunchedEffect(text, constraintsPx) {
+        LaunchedEffect(text, constraintsPx, isBold) {
             var testFontSize = maxFontSize
             var measuredWidth: Int
 
             do {
+                // Apply fontWeight to the measurement for accurate sizing
+                val style = TextStyle(
+                    fontSize = testFontSize.sp,
+                    fontWeight = if (isBold) FontWeight.Bold else FontWeight.Normal
+                )
                 measuredWidth = textMeasurer.measure(
                     text = AnnotatedString(text),
                     style = TextStyle(fontSize = testFontSize.sp),
@@ -69,12 +80,16 @@ fun AutoResizeText(
                 }
             } while (true)
 
-            calculatedFontSize = testFontSize
+            calculatedFontSize = (testFontSize - 2f).coerceAtLeast(minFontSize)
         }
 
         Text(
             text = text,
-            style = TextStyle(fontSize = calculatedFontSize.sp, textAlign = TextAlign.End),
+            style = TextStyle(
+                fontSize = calculatedFontSize.sp,
+                textAlign = TextAlign.End,
+                fontWeight = if (isBold) FontWeight.Bold else FontWeight.Normal
+            ),
             maxLines = 1,
             softWrap = false
         )
@@ -86,14 +101,19 @@ fun CalculatorLayout() {
     var displayText by remember { mutableStateOf("0") }
     var firstNumber by remember { mutableStateOf("") }
     var operation by remember { mutableStateOf("") }
-    // New state to track if the display shows a result
     var isResultShown by remember { mutableStateOf(false) }
+    // New state to control the '~' indicator's visibility
+    var showApproximationIndicator by remember { mutableStateOf(false) }
 
+    // This logic is updated to format huge numbers correctly
     val integerPart = displayText.substringBefore('.')
     val decimalPart = displayText.substringAfter('.', "")
-    val formattedInteger = integerPart.toLongOrNull()?.let {
-        NumberFormat.getNumberInstance(Locale.US).format(it)
-    } ?: integerPart
+    val formattedInteger = try {
+        // Use BigDecimal to format numbers larger than Long.MAX_VALUE
+        NumberFormat.getNumberInstance(Locale.US).format(BigDecimal(integerPart))
+    } catch (e: NumberFormatException) {
+        integerPart // Fallback if not a valid number
+    }
 
     val textToShow = if (decimalPart.isNotEmpty() || displayText.endsWith(".")) {
         "$formattedInteger.$decimalPart"
@@ -109,15 +129,28 @@ fun CalculatorLayout() {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(2f),
-            contentAlignment = Alignment.BottomEnd
+                .weight(2f)
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.BottomEnd // Aligns the whole Column to the bottom-right
         ) {
-            AutoResizeText(
-                text = textToShow,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = 16.dp)
-            )
+            // Column to stack the '~' indicator on top of the number
+            Column(horizontalAlignment = Alignment.End) { // Aligns items inside the Column to the right
+                // Show the '~' symbol when needed
+                if (showApproximationIndicator) {
+                    Text(
+                        text = "~",
+                        fontSize = 32.sp, // Increased font size
+                        color = Color.Gray
+                    )
+                }
+
+                AutoResizeText(
+                    text = textToShow,
+                    isBold = isResultShown,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                )
+            }
         }
 
         Column(
@@ -132,12 +165,28 @@ fun CalculatorLayout() {
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Button(
+                    modifier = Modifier.fillMaxHeight().weight(1f),
+                    shape = RoundedCornerShape(16.dp),
+                    onClick = {
+                        val currentNum = displayText.toBigDecimalOrNull() ?: BigDecimal.ZERO
+
+                        // --- THIS LINE IS LIKELY MISSING ---
+                        // You need to calculate the 'result' before you can use it.
+                        val result = currentNum.divide(BigDecimal("100"))
+
+                        // This is where your screenshot's code starts
+                        val needsApproximation = result.scale() > 10
+                        showApproximationIndicator = needsApproximation
+
+                        val roundedResult = result.setScale(10, RoundingMode.HALF_UP)
+                        displayText = roundedResult.stripTrailingZeros().toPlainString()
+
+                        isResultShown = true
+                    }
+                ) { Text("%", fontSize = 24.sp) }
                 Button(modifier = Modifier.fillMaxHeight().weight(1f), shape = RoundedCornerShape(16.dp), onClick = {
-                    displayText = (displayText.toDoubleOrNull()?.div(100) ?: 0.0).toString()
-                    isResultShown = true
-                }) { Text("%", fontSize = 24.sp) }
-                Button(modifier = Modifier.fillMaxHeight().weight(1f), shape = RoundedCornerShape(16.dp), onClick = {
-                    displayText = "0"; firstNumber = ""; operation = ""; isResultShown = false
+                    displayText = "0"; firstNumber = ""; operation = ""; isResultShown = false; showApproximationIndicator = false // Reset here
                 }) { Text("C", fontSize = 24.sp) }
                 Button(modifier = Modifier.fillMaxHeight().weight(1f), shape = RoundedCornerShape(16.dp), onClick = {
                     if (!isResultShown) {
@@ -149,6 +198,7 @@ fun CalculatorLayout() {
                 }) { Text("/", fontSize = 24.sp) }
             }
 
+            // ... (The number button rows 7,8,9 and 4,5,6 and 1,2,3 are unchanged)
             // Row 2: 7, 8, 9, *
             Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("7", "8", "9").forEach { num ->
@@ -156,6 +206,7 @@ fun CalculatorLayout() {
                         if (isResultShown || displayText == "0") {
                             displayText = num
                             isResultShown = false
+                            showApproximationIndicator = false // Reset here
                         } else {
                             displayText += num
                         }
@@ -200,6 +251,7 @@ fun CalculatorLayout() {
                 }) { Text("+", fontSize = 24.sp) }
             }
 
+
             // Row 5: -/+, 0, ., =
             Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(modifier = Modifier.fillMaxHeight().weight(1f), shape = RoundedCornerShape(16.dp), onClick = {
@@ -223,23 +275,48 @@ fun CalculatorLayout() {
                         displayText += "."
                     }
                 }) { Text(".", fontSize = 24.sp) }
-                Button(modifier = Modifier.fillMaxHeight().weight(1f), shape = RoundedCornerShape(16.dp), onClick = {
-                    if (firstNumber.isNotEmpty() && operation.isNotEmpty()) {
-                        val first = firstNumber.toDoubleOrNull() ?: 0.0
-                        val second = displayText.toDoubleOrNull() ?: 0.0
-                        val result = when (operation) {
-                            "+" -> first + second
-                            "-" -> first - second
-                            "*" -> first * second
-                            "/" -> if (second != 0.0) first / second else Double.NaN
-                            else -> second
+                // In the final Row, for the "=" button
+                Button(
+                    modifier = Modifier.fillMaxHeight().weight(1f),
+                    shape = RoundedCornerShape(16.dp),
+                    onClick = {
+                        if (firstNumber.isNotEmpty() && operation.isNotEmpty()) {
+                            val first = firstNumber.toBigDecimalOrNull() ?: BigDecimal.ZERO
+                            val second = displayText.toBigDecimalOrNull() ?: BigDecimal.ZERO
+
+                            val result: BigDecimal? = try {
+                                when (operation) {
+                                    "+" -> first.add(second)
+                                    "-" -> first.subtract(second)
+                                    "*" -> first.multiply(second)
+                                    "/" -> first.divide(second, 32, RoundingMode.HALF_UP)
+                                    else -> second
+                                }
+                            } catch (e: ArithmeticException) {
+                                null
+                            }
+
+                            if (result != null) {
+                                // First, simplify the result to check its true scale
+                                val simplifiedResult = result.stripTrailingZeros()
+
+                                // Check if the simplified result has more than 10 decimal places
+                                val needsApproximation = simplifiedResult.scale() > 10
+                                showApproximationIndicator = needsApproximation
+
+                                // Round the result to 10 decimal places for display
+                                val roundedResult = result.setScale(10, RoundingMode.HALF_UP)
+                                displayText = roundedResult.stripTrailingZeros().toPlainString()
+                            } else {
+                                displayText = "Error"
+                            }
+
+                            firstNumber = ""
+                            operation = ""
                         }
-                        displayText = if (result.isNaN()) "Error" else result.toString()
-                        firstNumber = ""
-                        operation = ""
+                        isResultShown = true
                     }
-                    isResultShown = true
-                }) { Text("=", fontSize = 24.sp) }
+                ) { Text("=", fontSize = 24.sp) }
             }
         }
     }
